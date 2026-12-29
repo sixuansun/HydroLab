@@ -9,6 +9,22 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def number(value, digits=2):
+    """保留常用定点格式，小于末位的非零水深改用科学计数法。"""
+    if 0 < abs(value) < 10 ** (-digits):
+        return f"{value:.2e}"
+    return f"{value:.{digits}f}"
+
+
+def percent(fraction):
+    """避免把接近临界点的局部蓄满面积显示为 0% 或 100%。"""
+    if 0 < fraction < .001:
+        return "<0.1%"
+    if .999 < fraction < 1:
+        return ">99.9%"
+    return f"{fraction:.1%}"
+
+
 def banner():
     st.html(ROOT / "assets" / "style.css")
     paths = []
@@ -69,6 +85,10 @@ def download(frame, key, label="下载数据 CSV"):
 
 def table(frame, rename=None):
     df = frame.rename(columns=rename or {})
-    config = {k:st.column_config.NumberColumn(format="%.4f") for k in df
-              if pd.api.types.is_float_dtype(df[k])}
+    config = {}
+    for k in df:
+        if pd.api.types.is_float_dtype(df[k]):
+            magnitude = df[k].abs()
+            tiny = ((magnitude > 0) & (magnitude < 1e-4)).any()
+            config[k] = st.column_config.NumberColumn(format="%.4g" if tiny else "%.4f")
     st.dataframe(df, width="stretch", hide_index=True, column_config=config)

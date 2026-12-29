@@ -28,11 +28,25 @@ class BatchTests(unittest.TestCase):
                 self.assertAlmostEqual(row.runoff, 69)
 
     def test_optional_label_and_row_limit(self):
-        data = b"pe,wm,b,f\n" + b"80,110,0.3,0.55\n" * MAX_ROWS
+        data = b"pe,wm,b,f\n" + b"80,110,0.3,0.55\n" * MAX_ROWS + b",,,\n"
         cases = run_batch(data)
         self.assertEqual(cases.case_id.nunique(), MAX_ROWS)
         with self.assertRaisesRegex(ValueError, str(MAX_ROWS)):
             run_batch(data + b"20,110,0.3,0.2\n")
+
+    def test_blank_excel_rows(self):
+        raw = (b"pe,wm,b,f\r\n,,,\r\n80,110,.3,.2\r\n"
+               b' ,"",\t, \r\n80,110,.3,.9\r\n,,,\r\n')
+        cases = run_batch(raw)
+        self.assertEqual(cases.case_id.tolist(), ["case-00001", "case-00002"])
+        np.testing.assert_allclose(cases.runoff, [13.300234, 69], atol=1e-6)
+        with self.assertRaisesRegex(ValueError, "缺少数据行"):
+            run_batch(b"case_id,pe,wm,b,f\n,,,,\n")
+
+    def test_partial_rows_after_blanks_still_fail(self):
+        for row in ("A,80,110,0.3,", ",80,110,0.3,0.2", "A,,,,", "A,80,110,0.3"):
+            with self.subTest(row=row), self.assertRaisesRegex(ValueError, "第 4 行"):
+                run_batch(f"case_id,pe,wm,b,f\n,,,,\nB,80,110,0.3,0.2\n{row}".encode())
 
     def test_unsafe_names(self):
         for name in (" ", "=1+2", "+1", "-1", "  @SUM(A1)", "\t=1", "＝1", "\u200b=1"):

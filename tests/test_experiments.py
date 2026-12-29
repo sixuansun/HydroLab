@@ -147,6 +147,17 @@ class SobolTests(unittest.TestCase):
                 n=32,
             )
 
+    def test_sparse_response_does_not_report_spurious_confidence(self):
+        # 在 PE 刚刚可能超过 WM 的狭小区域才有产流，部分重抽样全为零。
+        bounds = {"pe": (0, 105), "wm": (100, 200), "b": (0, 0), "f": (0, 0)}
+        for upper in (104, 105, 106):
+            with self.subTest(upper=upper), self.assertRaisesRegex(ValueError, "重抽样"):
+                sobol_indices({**bounds, "pe": (0, upper)}, n=1024, seed=2026)
+        # 增大 N 后不应再阻断有效的估计。
+        recovered = sobol_indices(bounds, n=8192, seed=2026)
+        self.assertTrue(np.isfinite(recovered["ST_conf"]).all())
+        self.assertLess(recovered.ST_conf.max(), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

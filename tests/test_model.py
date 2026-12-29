@@ -69,6 +69,49 @@ class ModelTests(unittest.TestCase):
         np.testing.assert_array_equal(r["saturated_fraction"], [0, 0, 1, 1, 1])
         np.testing.assert_allclose(r["critical_fraction"], [1, 0.99, 0.5, 0.4, 0])
 
+    def test_exact_decimal_thresholds(self):
+        # 前两例分别覆盖乘法向上、向下舍入，后两例覆盖非均匀容量。
+        for pe, wm, b, f, expected in (
+            (58, 100, 0, 0.42, 0),
+            (45, 100, 0, 0.55, 0),
+            (110, 100, 0.10, 0, 10),
+            (100, 100, 1.0, 0.75, 75),
+        ):
+            with self.subTest(pe=pe, wm=wm, b=b, f=f):
+                z = evaluate(pe, wm, b, f)
+                self.assertEqual(z["saturated_fraction"], 1)
+                self.assertEqual(z["final_storage"], wm)
+                self.assertEqual(z["runoff"], expected)
+                self.assertEqual(z["uniform_runoff"], expected)
+                self.assertLess(float(evaluate(pe - 1e-8, wm, b, f)["saturated_fraction"]), 1)
+                self.assertEqual(float(evaluate(pe + 1e-8, wm, b, f)["saturated_fraction"]), 1)
+
+    def test_slider_boundary_sweep(self):
+        # 用整数构造临界净雨量，避免期望值和浮点实现共享舍入误差。
+        # 枚举 20–250 mm 的 WM、0–200 mm 的整毫米 PE，在两类情景中
+        # 扫描滑块全部百分比或指数。加减真实扰动时不应被吸附到临界点。
+        for uniform in (True, False):
+            steps = np.arange(101) if uniform else np.arange(1, 151)
+            wm, step = np.meshgrid(np.arange(20, 251), steps)
+            scaled = wm * (100 - step if uniform else 100 + step)
+            mask = (scaled % 100 == 0) & (scaled <= 20_000)
+            wm, pe = wm[mask], scaled[mask] // 100
+            self.assertEqual(pe.size, 1388 if uniform else 732)
+            f = step[mask] / 100 if uniform else 0
+            b = 0 if uniform else step[mask] / 100
+            for offset in (-1e-8, -1e-12, 0.0, 1e-12, 1e-8):
+                with self.subTest(uniform=uniform, offset=offset):
+                    rain = np.maximum(0, pe + offset)
+                    z = evaluate(rain, wm, b, f)
+                    np.testing.assert_array_equal(z["saturated_fraction"] == 1, rain >= pe)
+                    np.testing.assert_allclose(z["residual"], 0, atol=1e-12)
+                    if uniform:
+                        np.testing.assert_array_equal(z["runoff"], z["uniform_runoff"])
+                        np.testing.assert_array_equal(z["runoff"] > 0, rain > pe)
+                    if offset == 0:
+                        np.testing.assert_array_equal(z["final_storage"], wm)
+                        np.testing.assert_array_equal(z["runoff"], 0 if uniform else pe - wm)
+
     def test_zero_rain_and_full_storage(self):
         for b in (0, 0.3, 1.5):
             with np.errstate(all="raise"):
@@ -117,6 +160,18 @@ class ModelTests(unittest.TestCase):
         self.assertAlmostEqual(
             float(result["coefficient"]), float(result["initial_saturated_fraction"]), places=12
         )
+
+    def test_trace_rain(self):
+        # 干燥初始条件下，式 (13) 的首个非零项为 b·PE²/(2M)。
+        pe = np.array([1e-12, 1e-15, 1e-18])
+        dry = evaluate(pe, 110, 0.3, 0)
+        np.testing.assert_allclose(dry["runoff"], 0.3 * pe**2 / (2 * 143), rtol=1e-13, atol=0)
+        np.testing.assert_allclose(dry["saturated_fraction"], 0.3 * pe / 143, rtol=1e-13, atol=0)
+        for b in (0.0, 0.3):
+            full = evaluate(pe, 110, b, 1)
+            np.testing.assert_array_equal(full["runoff"], pe)
+            np.testing.assert_array_equal(full["gain"], 0)
+            np.testing.assert_array_equal(full["coefficient"], 1)
 
     def test_invalid_parameters(self):
         for args in [

@@ -45,16 +45,18 @@ def response(params):
             x=x, y=vals[key], name=name, mode="lines", line=line,
             fill="tonexty" if key == "uniform_runoff" else None,
             fillcolor="rgba(36,175,161,0.14)",
-            hovertemplate="%{x:.2f}% · %{y:.3f} mm<extra>"+name+"</extra>",
+            hovertemplate="%{x:.2f}% · %{y:.6~g} mm<extra>"+name+"</extra>",
         )
     fig.add_vline(x=threshold, line_color="#849bad", line_dash="dot", line_width=1.45)
+    critical_label = (f"{threshold:.1f}%" if abs(threshold-round(threshold,1)) < 1e-10
+                      else f"≈ {threshold:.3f}%")
     fig.add_annotation(x=threshold, y=.97, yref="paper", showarrow=False,
                        xanchor="right" if threshold>55 else "left",
                        xshift=-5 if threshold>55 else 5, bgcolor="rgba(255,255,255,.87)",
-                       text=f"全域蓄满临界值 {threshold:.1f}%", font=dict(color=GRAY, size=12))
+                       text=f"全域蓄满临界值 {critical_label}", font=dict(color=GRAY, size=12))
     fig.add_scatter(x=[f], y=[float(z["runoff"])], name="当前情景", mode="markers",
                     marker=dict(size=12, color=INK, line_width=2, line_color="white"),
-                    cliponaxis=False, hovertemplate="%{x:.1f}% · %{y:.3f} mm<extra>当前情景</extra>")
+                    cliponaxis=False, hovertemplate="%{x:.1f}% · %{y:.6~g} mm<extra>当前情景</extra>")
     fig.update_xaxes(title=AXIS["f"], range=[0, 100])
     fig.update_yaxes(title="产流深 R (mm)", range=[0, max(1, 1.12*params["pe"])])
     return style(fig, 325)
@@ -90,7 +92,7 @@ def grid(frame, x, y, metric, surface=False):
     title = {"runoff":"产流深", "gain":"新增蓄水", "coefficient":"净雨径流系数"}[metric]
     kwargs = dict(x=u, y=v, z=z, colorscale=SCALE, colorbar=dict(title=unit, thickness=13, len=.9),
                   hovertemplate=AXIS[x]+"  %{x:.2f}<br>"+AXIS[y]+"  %{y:.2f}<br>"+title+
-                  "  %{z:.3f} "+unit+"<extra></extra>")
+                  "  %{z:.6~g} "+unit+"<extra></extra>")
     if surface:
         fig = go.Figure(go.Surface(**kwargs, contours_z=dict(show=True, usecolormap=True,
                         project_z=True), lighting=dict(ambient=.85, diffuse=.6)))
@@ -118,12 +120,15 @@ def effects(frame):
 
 
 def distribution(r, threshold):
-    counts, edges = np.histogram(r, bins=45 if np.ptp(r)>1e-12 else 1)
+    counts, edges = np.histogram(r, bins=45)
     x = (edges[1:]+edges[:-1])/2
+    # 柱宽比 0.01 mm 还小时，按实际箱宽设置悬浮区间的小数位数。
+    decimals = max(2, int(np.ceil(-np.log10(edges[1]-edges[0])))+1)
+    interval = ("%{customdata[0]:."+str(decimals)+"f} – %{customdata[1]:."+str(decimals)+"f} mm")
     fig = go.Figure()
     fig.add_bar(x=x, y=counts/len(r)*100, width=.94*np.diff(edges), marker_color=TEAL,
                 customdata=np.c_[edges[:-1],edges[1:]], showlegend=False,
-                hovertemplate="%{customdata[0]:.2f} – %{customdata[1]:.2f} mm<br>频率 %{y:.2f}%<extra></extra>")
+                hovertemplate=interval+"<br>频率 %{y:.4~g}%<extra></extra>")
     if edges[0]<=threshold<=edges[-1]:
         fig.add_vline(x=threshold, line_color=ORANGE, line_dash="dash",
                       annotation_text=f"阈值 {threshold:g} mm", annotation_font_color=ORANGE,

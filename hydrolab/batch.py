@@ -52,7 +52,7 @@ def _read_row(row, number, index):
 def run_batch(raw: bytes) -> pd.DataFrame:
     """校验 UTF-8/GB18030 CSV，按原顺序返回输入及 evaluate 的全部字段。
 
-    数据列为 pe、wm、b、f，编号列 case_id 可省略。零净雨的系数为 NaN。
+    数据列为 pe、wm、b、f，编号列 case_id 可省略。跳过整行空白，零净雨的系数为 NaN。
     """
     reader = csv.reader(io.StringIO(_decode(raw), newline=""), strict=True)
     rows = []
@@ -62,7 +62,8 @@ def run_batch(raw: bytes) -> pd.DataFrame:
         if len(fields) != len(set(fields)) or set(fields) not in (expected, expected | {"case_id"}):
             raise ValueError("CSV 表头应包含 pe,wm,b,f，可另加 case_id。请检查缺列、多列或重复列。")
         for record in reader:
-            if not record:
+            # Excel 可能把格式化过的空白行保存成连续逗号。只跳过所有字段都为空的行。
+            if not any(cell.strip() for cell in record):
                 continue
             if len(rows) >= MAX_ROWS:
                 raise ValueError(f"每份 CSV 最多允许 {MAX_ROWS} 行数据。")

@@ -1,11 +1,21 @@
 """全局敏感性与不确定性实验页面。"""
 import json
 
+import numpy as np
 import streamlit as st
 
 from .experiments import DEFAULT_BOUNDS, monte_carlo, sobol_indices
 from .plots import SHORT, distribution, effects
-from .ui import download, heading, insight, plot, stats, table
+from .ui import download, heading, insight, number, plot, stats, table
+
+
+THRESHOLD_TOLERANCE_MM = 1e-12
+
+
+def count_exceedances(runoff, threshold):
+    """严格超阈次数。水深以 mm 计，浮点舍入容差内视为相等。"""
+    difference = np.asarray(runoff, dtype=float) - threshold
+    return int(np.count_nonzero(difference > THRESHOLD_TOLERANCE_MM))
 
 
 @st.cache_data(max_entries=12, show_spinner=False)
@@ -23,10 +33,13 @@ def _design(key):
                       key=key + "_design")
     if design == "自定义范围":
         st.caption("拖动区间两端调节范围。将两端合并即可固定该输入。")
-        pe = st.slider("净雨量 PE (mm)", 0, 300, (20, 120), key=key + "_pe")
-        wm = st.slider("平均蓄水容量 WM (mm)", 1, 300, (80, 160), key=key + "_wm")
-        b = st.slider("曲线指数 b", 0., 2., (0.1, 0.6), 0.01, key=key + "_b")
-        f = st.slider("雨前蓄水比例 f (%)", 0, 100, (10, 90), key=key + "_f")
+        # 切回预设时 Streamlit 会回收滑块状态。两页分别保存最近一次自定义值。
+        saved = st.session_state.get(key + "_ranges", {})
+        pe = st.slider("净雨量 PE (mm)", 0, 300, saved.get("pe", (20, 120)), key=key + "_pe")
+        wm = st.slider("平均蓄水容量 WM (mm)", 1, 300, saved.get("wm", (80, 160)), key=key + "_wm")
+        b = st.slider("曲线指数 b", 0., 2., saved.get("b", (0.1, 0.6)), 0.01, key=key + "_b")
+        f = st.slider("雨前蓄水比例 f (%)", 0, 100, saved.get("f", (10, 90)), key=key + "_f")
+        st.session_state[key + "_ranges"] = {"pe": pe, "wm": wm, "b": b, "f": f}
         bounds = {"pe": pe, "wm": wm, "b": b, "f": (f[0]/100, f[1]/100)}
     else:
         bounds = DEFAULT_BOUNDS.copy()
@@ -84,17 +97,28 @@ def sensitivity():
             st.info(str(exc))
             st.caption("可切换到“四项均变化”，或扩大净雨量及雨前蓄水比例的范围。")
             return
-        leader = frame.loc[frame.ST.idxmax()]
+        varying = [name for name, (lo, hi) in bounds.items() if lo < hi]
+        active = frame[frame.parameter.isin(varying)]
+        leader = active.loc[active.ST.idxmax()]
         name = SHORT[leader.parameter]
-        stats(("总效应最高", name, ""), ("一阶指数 S₁", f"{leader.S1:.4f}", ""),
-              ("总效应指数 Sₜ", f"{leader.ST:.4f}", ""))
-        plot(effects(frame), "sobol", f"各输入对产流深的 Sobol 指数，{name}的总效应最高。")
+        # 区间重叠只用作排名提示，并非输入间的显著性检验。
+        near = active[active.ST + active.ST_conf >= leader.ST - leader.ST_conf]
+        if len(near) > 1:
+            stats(*[(f"{SHORT[row.parameter]} Sₜ", number(row.ST, 4), "")
+                    for row in near.itertuples()])
+            names = "、".join(near.parameter.map(SHORT))
+            summary = f"{names}的总效应估计接近，95% 置信区间重叠，暂不判断谁居首。"
+        else:
+            stats(("总效应估计最高", name, ""), ("该输入的一阶指数 S₁", number(leader.S1, 4), ""),
+                  ("该输入的总效应 Sₜ", number(leader.ST, 4), ""))
+            summary = f"在当前范围内，{name}的总效应估计最高。"
+        plot(effects(frame), "sobol", "各输入对产流深的 Sobol 指数。" + summary)
         if d == 1:
             insight(f"只有<b>{name}</b>发生变化，产流方差全部来自这一项。")
             st.caption("该输入的一阶和总效应均为 1，固定输入记为 0，无需重抽样。")
         else:
-            insight(f"在当前范围内，<b>{name}</b>的总效应估计最高。一阶指数衡量单独作用，"
-                    "总效应还计入与其他输入的交互作用。不同输入的总效应不能直接相加。")
+            insight(f"<b>{summary}</b>一阶指数衡量单个输入独立解释的产流方差比例。"
+                    "总效应还计入交互作用，各输入的总效应不能直接相加。")
             st.caption("误差线为 100 次自助重抽样得到的 95% 置信半宽。"
                        "固定输入记为 0，有限样本估计可能略超出 0～1。")
         with st.expander("查看指数及置信半宽"):
@@ -118,7 +142,8 @@ def uncertainty():
                             value=5000, step=1000, key="mc_n")
         seed = _seed("mc")
         threshold = st.number_input("产流深阈值 (mm)", min_value=0., max_value=300.,
-                                    value=50., step=1., format="%.1f", key="mc_threshold")
+                                    value=50., step=1., format="%.8g", key="mc_threshold")
+        st.caption("仅统计严格大于阈值的样本。差值在 10⁻¹² mm 以内视为相等，不计入超阈次数。")
 
     with right, st.container(key="panel_mcresult"):
         heading("模拟产流深的分布")
@@ -129,16 +154,21 @@ def uncertainty():
             return
         r = frame.runoff
         lo, mid, hi = r.quantile([.05, .50, .95])
-        exceed = int((r > threshold).sum())
-        stats(("平均值", f"{r.mean():.2f}", "mm"), ("P5", f"{lo:.2f}", "mm"),
-              ("中位数", f"{mid:.2f}", "mm"), ("P95", f"{hi:.2f}", "mm"))
-        if r.max() - r.min() <= 1e-12:
-            st.info(f"所有模拟的产流深均为 {mid:.2f} mm。可扩大输入范围，观察分布变化。")
-        plot(distribution(r.to_numpy(), threshold), "frequency",
-             f"产流深频率直方图，中位数 {mid:.2f} mm，超过阈值的样本占 {exceed/n:.2%}。")
-        insight(f"{n:,} 次模拟中有 <b>{exceed:,}</b> 次产流深大于 {threshold:g} mm，"
-                f"占 <b>{exceed/n:.2%}</b>。该比例只适用于当前输入假设。")
-        st.caption("P5 和 P95 分别为第 5 和第 95 百分位数。柱高表示该区间的样本频率。")
+        exceed = count_exceedances(r, threshold)
+        # 样本量超过一万时，避免将少量超阈样本舍入成 0.00%。
+        rate = f"{exceed/n:.3%}" if n > 10000 else f"{exceed/n:.2%}"
+        stats(("平均值", number(r.mean()), "mm"), ("P5", number(lo), "mm"),
+              ("中位数", number(mid), "mm"), ("P95", number(hi), "mm"))
+        constant = r.max() - r.min() <= THRESHOLD_TOLERANCE_MM
+        if constant:
+            st.info(f"本次抽样的产流深均为 {number(mid)} mm。可扩大输入范围，观察分布变化。")
+        else:
+            plot(distribution(r.to_numpy(), threshold), "frequency",
+                 f"产流深频率直方图，中位数 {number(mid)} mm，超过阈值的样本占 {rate}。")
+        insight(f"{n:,} 次模拟中有 <b>{exceed:,}</b> 次产流深大于 {threshold:.8g} mm，"
+                f"占 <b>{rate}</b>。该比例只适用于当前输入假设。")
+        st.caption("P5 和 P95 分别为第 5 和第 95 百分位数。"
+                   + ("" if constant else "柱高表示该区间的样本频率。"))
         with st.expander("查看抽样明细（前 100 行）"):
             table(frame.head(100), {
                 "pe": "净雨 (mm)", "wm": "容量 (mm)", "b": "曲线指数", "f": "蓄水比例",
@@ -146,6 +176,8 @@ def uncertainty():
             })
             st.caption("蓄水比例用 0～1 表示。净雨为零时，径流系数留空。")
         _exports(frame, "monte_carlo", bounds, seed, {
-            "n": n, "threshold_mm": threshold, "exceedance": "runoff > threshold_mm",
+            "n": n, "threshold_mm": threshold, "threshold_tolerance_mm": THRESHOLD_TOLERANCE_MM,
+            "exceedance": "runoff - threshold_mm > threshold_tolerance_mm",
+            "exceedance_count": exceed,
             "quantiles": [0.05, 0.50, 0.95], "quantile_method": "linear",
         }, "下载全部样本 CSV")

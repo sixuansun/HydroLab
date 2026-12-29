@@ -1,8 +1,14 @@
 """端到端组件回归，覆盖实验间独立状态与边界输入。"""
+import csv
+import io
 from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
+
+from hydrolab.reproduce import reproduce
 
 APP = Path(__file__).resolve().parents[1] / "app.py"
 
@@ -42,6 +48,58 @@ class AppTests(unittest.TestCase):
         app.slider(key="sa_pe").set_range(0,0).run()
         self.assertFalse(app.exception)
         self.assertTrue(any("方差" in item.value for item in app.info))
+
+    def test_grid_preserves_inputs_when_axes_change(self):
+        app = self.app
+        app.slider(key="grid_wm").set_value(173).run()
+        app.selectbox[0].select(("pe", "wm")).run()
+        app.selectbox[0].select(("pe", "f")).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.slider(key="grid_wm").value, 173)
+        self.assertEqual(app.slider(key="case_wm").value, 110)
+
+    def test_at_capacity_and_tiny_runoff(self):
+        app = self.app
+        for key, value in dict(pe=58, wm=100, b=0., f=42).items():
+            app.slider(key="case_" + key).set_value(value)
+        app.run()
+        self.assertFalse(app.exception)
+        html = "".join(e.proto.body for e in app.get("html"))
+        self.assertIn("全流域蓄满", html)
+        self.assertNotIn("0.0%</b> 的流域面积", html)
+        for key, value in dict(pe=1, wm=250, b=.01, f=0).items():
+            app.slider(key="case_" + key).set_value(value)
+        app.run()
+        self.assertFalse(app.exception)
+        html = "".join(e.proto.body for e in app.get("html"))
+        self.assertIn("1.98e-05", html)
+        self.assertNotIn("对照的产流量相同", html)
+
+    def test_rounded_boundary_is_not_a_reachable_slider_value(self):
+        app = self.app
+        app.slider(key="case_f").set_value(53).run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("至少为 54%" in c.value for c in app.caption))
+        self.assertTrue(any("的流域面积达到蓄满" in e.proto.body for e in app.get("html")))
+        app.slider(key="case_f").set_value(54).run()
+        self.assertTrue(any("已使全流域蓄满" in e.proto.body for e in app.get("html")))
+
+    def test_downloads_match_screen_and_reproduction(self):
+        app = self.app
+        for key, value in dict(pe=58, wm=100, b=0., f=42).items():
+            app.slider(key="case_" + key).set_value(value)
+        with patch("streamlit.download_button") as download:
+            app.run()
+        self.assertFalse(app.exception)
+        files = {c.kwargs["key"]: c.args[1] for c in download.call_args_list}
+        case = next(csv.DictReader(io.StringIO(files["csv_case"].decode("utf-8-sig"))))
+        self.assertEqual(float(case["saturated_fraction"]), 1)
+        self.assertEqual(float(case["runoff"]), 0)
+        with tempfile.TemporaryDirectory() as d:
+            reproduce(out=d)
+            for key, path in (("csv_grid", "response_grid.csv"), ("csv_sobol", "sobol.csv"),
+                              ("csv_monte_carlo", "monte_carlo.csv"), ("csv_batch-results", "scenarios.csv")):
+                self.assertEqual(files[key], (Path(d) / path).read_bytes(), path)
 
 
 if __name__ == "__main__":

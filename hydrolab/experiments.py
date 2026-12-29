@@ -22,7 +22,25 @@ DEFAULT_BOUNDS = {
 PARAMETERS = tuple(DEFAULT_BOUNDS)
 _OUTPUTS = ("runoff", "gain", "coefficient")
 _INDICES = ("S1", "ST", "S1_conf", "ST_conf")
-_NO_VARIANCE = "产流量没有可辨识的方差，无法定义 Sobol 指数。请调整参数范围。"
+_NO_VARIANCE = "本次抽样未辨识出产流方差，无法估计 Sobol 指数。请增大样本量或调整输入范围。"
+_RESAMPLES = 100
+
+
+def _check_bootstrap(ab, seed):
+    """验证各次重抽样的方差分母，使用与 SALib 1.5.2 相同的配对索引。"""
+    # 稀疏产流时，某次重抽样可能只抽中产流为零的行。标准化后浮点
+    # 舍入会把常量的方差算成极小正数，导致有限但毫无意义的误差棒。
+    n = len(ab)
+    index = np.random.default_rng(seed).integers(n, size=(n, _RESAMPLES))
+    low = ab.min(axis=1)[index].min(axis=0)
+    high = ab.max(axis=1)[index].max(axis=0)
+    tol = 64 * np.finfo(float).eps * np.maximum(np.abs(low), np.abs(high))
+    invalid = int(np.count_nonzero(high - low <= tol))
+    if invalid:
+        raise ValueError(
+            f"{_RESAMPLES} 次重抽样中有 {invalid} 次未检测到产流方差，无法可靠估计置信区间。"
+            "请增大基准样本量，或检查输入范围是否只在少数情景下产流。"
+        )
 
 
 def _range_arrays(bounds):
@@ -127,10 +145,11 @@ def sobol_indices(bounds, n=1024, seed=2026):
         # 唯一变化的输入解释全部方差，不需要估计。
         table[varied, :2] = 1.0
     else:
+        _check_bootstrap(ab, seed + 1)
         # 用独立的非零种子重抽样。部分 SALib 版本把 seed=0 当作未指定。
         with np.errstate(divide="ignore", invalid="ignore"):
             result = analyzer.analyze(
-                problem, response, calc_second_order=False, num_resamples=100,
+                problem, response, calc_second_order=False, num_resamples=_RESAMPLES,
                 conf_level=0.95, seed=seed + 1, print_to_console=False,
             )
         table[varied] = np.column_stack([result[k] for k in _INDICES])

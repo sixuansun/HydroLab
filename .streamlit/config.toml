@@ -16,3 +16,4 @@ gatherUsageStats = false
 
 [server]
 maxUploadSize = 5
+showEmailPrompt = false

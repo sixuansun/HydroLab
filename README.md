@@ -4,7 +4,7 @@
 
 HydroLab 用新安江模型的蓄满产流模块做可重复的数值实验。固定平均蓄水容量为 110 mm、蓄水容量曲线指数为 0.30，将雨前蓄水比例从 20% 调到 90%，即可复现上面的两个情景。继续固定净雨量、改变流域参数，可以分辨各项输入对模拟差异的贡献。
 
-[模型与公式](docs/methods.md) · [对照实验报告](docs/experiment.md) · [示例 CSV](examples/scenarios.csv)
+[模型与公式](docs/methods.md) · [对照实验报告](docs/experiment.md) · [模拟与验证记录](docs/validation.md) · [示例 CSV](examples/scenarios.csv)
 
 ![两种净雨设定下各输入的一阶 Sobol 指数及置信区间](docs/comparison.svg)
 
@@ -12,16 +12,16 @@ HydroLab 用新安江模型的蓄满产流模块做可重复的数值实验。�
 
 ## 本地运行
 
-使用 Python 3.12。下载仓库并解压，或运行以下命令。
+下载仓库并解压，或用 Git 克隆到本机。请从包含 `run.cmd` 和 `requirements.txt` 的项目根目录启动，以便读取 `.streamlit/config.toml`。
 
 ```bash
 git clone https://github.com/sixuansun/HydroLab.git
 cd HydroLab
 ```
 
-**Windows 快速启动**　已安装 [uv](https://docs.astral.sh/uv/) 时，双击 `run.cmd`。它会优先使用项目内已配置的虚拟环境，否则由 uv 准备依赖。首次安装需要联网。浏览器自动打开后，保留终端窗口。结束时在终端按 Ctrl+C。
+**Windows 快速启动**　安装 [uv](https://docs.astral.sh/uv/) 后双击 `run.cmd`。如果项目里的 `.venv` 已装好依赖，启动器会直接使用它。否则 uv 会按需准备 Python 3.12 和依赖，首次下载需要联网。uv 快速启动无需手动创建或激活 `.venv`。浏览器打开后请保留终端窗口，结束时在终端按 Ctrl+C。
 
-**已有 Python，手动安装**　在项目根目录中按操作系统选择一组命令。
+**已有 Python 3.12，手动安装**　首次配置虚拟环境时，按操作系统选择一组命令。后续只需在项目根目录使用该环境运行 `launch.py`。
 
 Windows PowerShell
 
@@ -40,13 +40,13 @@ python -m pip install -r requirements.txt
 python launch.py
 ```
 
-启动程序只监听本机地址，优先使用 [127.0.0.1:8501](http://127.0.0.1:8501)。如果端口已占用，会选择下一个可用端口。无图形环境可运行 `python launch.py --headless`。直接使用 Streamlit 时，入口为 `app.py`。
+启动程序只监听本机地址，优先使用 [127.0.0.1:8501](http://127.0.0.1:8501)。端口被占用时会选择下一个可用端口。浏览器未自动打开时，可手动访问终端显示的地址。无图形环境可运行 `.\run.cmd --headless`（Windows）或 `python launch.py --headless`（已激活虚拟环境）。直接使用 Streamlit 时，入口为 `app.py`。
 
 ## 复现实验
 
 | 页面 | 建议操作 | 可核对的结果 |
 | --- | --- | --- |
-| 产流模拟 | 依次选择偏干、中等、偏湿，保持另三项为默认值 | 产流深为 13.30、30.50、69.00 mm。临界雨前比例约 53.00% |
+| 产流模拟 | 依次选择偏干、中等、偏湿，保持另三项为默认值 | 产流深为 13.30、30.50、69.00 mm。临界雨前比例约 53.002%，以整数百分比试验时，54% 首次达到全域蓄满 |
 | 参数响应 | 在净雨量与雨前蓄水比例的网格上切换热力图和三维曲面 | 101 × 101 个点。将曲线指数设为 0 可以观察均匀蓄水对照 |
 | 敏感性分析 | 用 1,024 个基准样本，比较四项均变化与固定净雨 80 mm | 一阶、总效应及其 95% 置信半宽。默认组共计算 6,144 次 |
 | 不确定性分析 | 使用默认范围、随机种子 2026 和 5,000 次抽样 | 模拟中位数 20.27 mm，P5 至 P95 为 3.18～76.74 mm |
@@ -78,7 +78,15 @@ wet,80,110,0.30,0.90
 
 ### 命令行与测试
 
-在已装好依赖的环境中运行。若未激活 Windows 虚拟环境，请将下列 `python` 换成 `.\.venv\Scripts\python.exe`。
+**Windows PowerShell**　以下命令使用与双击启动相同的依赖环境，适用于 uv 快速启动和已配置的 `.venv`。
+
+```powershell
+.\run.cmd -m unittest discover -s tests -v
+.\run.cmd -m hydrolab.reproduce --out outputs
+.\run.cmd docs/figure.py
+```
+
+**已激活虚拟环境**　可直接使用 Python。
 
 ```bash
 python -m unittest discover -s tests -v
@@ -86,7 +94,9 @@ python -m hydrolab.reproduce --out outputs
 python docs/figure.py
 ```
 
-第二条命令导出默认组的 `scenarios.csv`、`response_grid.csv`、`sobol.csv`、`monte_carlo.csv` 和 `metadata.json`。已存在同名结果时改用其他输出目录。可选参数有 `--seed`、`--sobol-n`、`--mc-n` 和 `--scenarios`。其中 `--scenarios` 只替换批量输入表，统计实验仍使用默认范围。两组对照的复现代码见[报告末节](docs/experiment.md#复现代码)。
+第一条命令运行测试。第二条导出默认组的 `scenarios.csv`、`response_grid.csv`、`sobol.csv`、`monte_carlo.csv` 和 `metadata.json`。为保留已有结果，重复运行时请改用新目录，例如 `--out outputs-2`。第三条重新生成对照图 `docs/comparison.svg`。
+
+复现实验时可指定 `--seed`、`--sobol-n`、`--mc-n` 和 `--scenarios`。例如在 Windows 运行 `.\run.cmd -m hydrolab.reproduce --scenarios "我的情景.csv" --out outputs-3`。Excel 导出的整行空白会被忽略，部分字段缺失会报告原始行号。`--scenarios` 只替换批量输入表，统计实验仍使用默认范围。两组对照的复现代码见[报告末节](docs/experiment.md#复现代码)。
 
 测试包括独立的空间积分、随机水量平衡、解析灵敏度基准、四维数值求积、CSV 校验以及界面交互。数值检验验证程序与公式的一致性，真实流域的预测能力仍需实测资料检验。
 

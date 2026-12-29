@@ -3,7 +3,7 @@
 import streamlit as st
 
 from .batch import MAX_ROWS, run_batch
-from .ui import ROOT, download, heading, insight, stats, table
+from .ui import ROOT, download, heading, insight, number, stats, table
 
 _DOCS = "https://github.com/sixuansun/HydroLab/blob/main/docs"
 _COLUMNS = {
@@ -52,8 +52,8 @@ def batch_page():
         residual = cases.residual.abs().max()
         stats(
             ("示例情景" if uploaded is None else "上传情景", f"{len(cases):,}", "组"),
-            ("最小产流深", f"{cases.runoff.min():.2f}", "mm"),
-            ("最大产流深", f"{cases.runoff.max():.2f}", "mm"),
+            ("最小产流深", number(cases.runoff.min()), "mm"),
+            ("最大产流深", number(cases.runoff.max()), "mm"),
             ("最大绝对水量平衡残差", f"{residual:.2e}" if residual else "0", "mm"),
         )
         st.caption("水深单位为 mm，比例和系数用小数表示。净雨为零时，径流系数无定义。")
