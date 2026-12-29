@@ -1,0 +1,15 @@
+.venv/
+.uv-cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.cache/
+*.log
+*.pid
+*.zip
+.env*
+.streamlit/secrets.toml
+.DS_Store
+Thumbs.db
+outputs*/
+.local/

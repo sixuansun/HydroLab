@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="368" viewBox="0 0 1160 368" role="img" aria-labelledby="title desc">
+<title id="title">净雨量变化与固定时的产流深一阶 Sobol 指数</title>
+<desc id="desc">圆点对应四项输入均变化，菱形对应固定净雨量为 80 毫米。横线表示 95% 置信区间，右侧列出指数估计值及置信半宽。</desc>
+<rect width="1160" height="368" fill="white"/>
+<g font-family="Microsoft YaHei, Noto Sans CJK SC, PingFang SC, WenQuanYi Micro Hei, Arial, sans-serif">
+<text x="24" y="36" font-size="24" fill="#0b4052" font-weight="700" text-anchor="start">不同净雨条件下，哪些因素主导产流方差？</text>
+<text x="1136" y="35" font-size="15" fill="#476878" font-weight="400" text-anchor="end">新安江模型  ·  N = 1,024  ·  随机种子 2026</text>
+<text x="24" y="75" font-size="15" fill="#476878" font-weight="400" text-anchor="start">输入变量</text>
+<text x="200" y="75" font-size="15" fill="#476878" font-weight="400" text-anchor="start">一阶 Sobol 指数及 95% 置信区间</text>
+<circle cx="825.00" cy="70" r="5.5" fill="#007e78"/>
+<text x="840" y="75" font-size="15" fill="#007e78" font-weight="600" text-anchor="start">净雨 20–120 mm</text>
+<path d="M1000.00 63 l7 7 -7 7 -7 -7 Z" fill="#c86524"/>
+<text x="1015" y="75" font-size="15" fill="#c86524" font-weight="600" text-anchor="start">固定净雨 80 mm</text>
+<path d="M200.00 90 L200.00 334" stroke="#dfe9eb" stroke-width="1"/>
+<text x="200.0" y="357" font-size="14" fill="#476878" font-weight="400" text-anchor="middle">0.0</text>
+<path d="M317.60 90 L317.60 334" stroke="#dfe9eb" stroke-width="1"/>
+<text x="317.6" y="357" font-size="14" fill="#476878" font-weight="400" text-anchor="middle">0.2</text>
+<path d="M435.20 90 L435.20 334" stroke="#dfe9eb" stroke-width="1"/>
+<text x="435.20000000000005" y="357" font-size="14" fill="#476878" font-weight="400" text-anchor="middle">0.4</text>
+<path d="M552.80 90 L552.80 334" stroke="#dfe9eb" stroke-width="1"/>
+<text x="552.8" y="357" font-size="14" fill="#476878" font-weight="400" text-anchor="middle">0.6</text>
+<path d="M670.40 90 L670.40 334" stroke="#dfe9eb" stroke-width="1"/>
+<text x="670.4000000000001" y="357" font-size="14" fill="#476878" font-weight="400" text-anchor="middle">0.8</text>
+<path d="M788.00 90 L788.00 334" stroke="#dfe9eb" stroke-width="1"/>
+<text x="788.0" y="357" font-size="14" fill="#476878" font-weight="400" text-anchor="middle">1.0</text>
+<path d="M24.00 90 L1136.00 90" stroke="#dfe9eb" stroke-width="1"/>
+<path d="M24.00 151 L1136.00 151" stroke="#dfe9eb" stroke-width="1"/>
+<path d="M24.00 212 L1136.00 212" stroke="#dfe9eb" stroke-width="1"/>
+<path d="M24.00 273 L1136.00 273" stroke="#dfe9eb" stroke-width="1"/>
+<path d="M24.00 334 L1136.00 334" stroke="#dfe9eb" stroke-width="1"/>
+<text x="24" y="126" font-size="17" fill="#0b4052" font-weight="500" text-anchor="start">净雨量 PE</text>
+<path d="M474.64 111 L542.00 111" stroke="#007e78" stroke-width="2.5"/>
+<path d="M474.64 106 L474.64 116" stroke="#007e78" stroke-width="1.6"/>
+<path d="M542.00 106 L542.00 116" stroke="#007e78" stroke-width="1.6"/>
+<circle cx="508.32" cy="111" r="5.5" fill="#007e78"/>
+<text x="886" y="125" font-size="15" fill="#0b4052" font-weight="400" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">0.5244 ± 0.0573</text>
+<text x="1063" y="126" font-size="16" fill="#476878" font-weight="400" text-anchor="middle">固定量</text>
+<text x="24" y="187" font-size="17" fill="#0b4052" font-weight="500" text-anchor="start">雨前蓄水比例 f</text>
+<path d="M366.88 172 L431.07 172" stroke="#007e78" stroke-width="2.5"/>
+<path d="M366.88 167 L366.88 177" stroke="#007e78" stroke-width="1.6"/>
+<path d="M431.07 167 L431.07 177" stroke="#007e78" stroke-width="1.6"/>
+<circle cx="398.97" cy="172" r="5.5" fill="#007e78"/>
+<text x="886" y="186" font-size="15" fill="#0b4052" font-weight="400" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">0.3384 ± 0.0546</text>
+<path d="M688.77 190 L773.50 190" stroke="#c86524" stroke-width="2.5"/>
+<path d="M688.77 185 L688.77 195" stroke="#c86524" stroke-width="1.6"/>
+<path d="M773.50 185 L773.50 195" stroke="#c86524" stroke-width="1.6"/>
+<path d="M731.13 183 l7 7 -7 7 -7 -7 Z" fill="#c86524"/>
+<text x="1063" y="186" font-size="15" fill="#0b4052" font-weight="400" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">0.9033 ± 0.0720</text>
+<text x="24" y="248" font-size="17" fill="#0b4052" font-weight="500" text-anchor="start">平均蓄水容量 WM</text>
+<path d="M205.31 233 L226.82 233" stroke="#007e78" stroke-width="2.5"/>
+<path d="M205.31 228 L205.31 238" stroke="#007e78" stroke-width="1.6"/>
+<path d="M226.82 228 L226.82 238" stroke="#007e78" stroke-width="1.6"/>
+<circle cx="216.06" cy="233" r="5.5" fill="#007e78"/>
+<text x="886" y="247" font-size="15" fill="#0b4052" font-weight="400" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">0.0273 ± 0.0183</text>
+<path d="M218.93 251 L251.54 251" stroke="#c86524" stroke-width="2.5"/>
+<path d="M218.93 246 L218.93 256" stroke="#c86524" stroke-width="1.6"/>
+<path d="M251.54 246 L251.54 256" stroke="#c86524" stroke-width="1.6"/>
+<path d="M235.23 244 l7 7 -7 7 -7 -7 Z" fill="#c86524"/>
+<text x="1063" y="247" font-size="15" fill="#0b4052" font-weight="400" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">0.0599 ± 0.0277</text>
+<text x="24" y="309" font-size="17" fill="#0b4052" font-weight="500" text-anchor="start">曲线指数 b</text>
+<path d="M200.79 294 L210.76 294" stroke="#007e78" stroke-width="2.5"/>
+<path d="M200.79 289 L200.79 299" stroke="#007e78" stroke-width="1.6"/>
+<path d="M210.76 289 L210.76 299" stroke="#007e78" stroke-width="1.6"/>
+<circle cx="205.77" cy="294" r="5.5" fill="#007e78"/>
+<text x="886" y="308" font-size="15" fill="#0b4052" font-weight="400" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">0.0098 ± 0.0085</text>
+<path d="M202.70 312 L219.64 312" stroke="#c86524" stroke-width="2.5"/>
+<path d="M202.70 307 L202.70 317" stroke="#c86524" stroke-width="1.6"/>
+<path d="M219.64 307 L219.64 317" stroke="#c86524" stroke-width="1.6"/>
+<path d="M211.17 305 l7 7 -7 7 -7 -7 Z" fill="#c86524"/>
+<text x="1063" y="308" font-size="15" fill="#0b4052" font-weight="400" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">0.0190 ± 0.0144</text>
+</g>
+</svg>
