@@ -16,6 +16,7 @@ class BatchTests(unittest.TestCase):
         cases = run_batch(DEFAULT_SCENARIOS.read_bytes())
         self.assertTrue(set(evaluate(80, 110, 0.3, 0.2)) <= set(cases.columns))
         np.testing.assert_allclose(cases.runoff[:3], [13.300234, 30.5, 69], atol=1e-6)
+        np.testing.assert_allclose(cases.delta_runoff[:3], [13.300234, 0, 0], atol=1e-6)
         self.assertTrue(cases.loc[cases.pe == 0, "coefficient"].isna().all())
         np.testing.assert_allclose(cases.residual, 0, atol=1e-10)
 
@@ -78,13 +79,18 @@ class ReproduceTests(unittest.TestCase):
             metadata = json.loads((out / "metadata.json").read_text(encoding="utf-8"))
             self.assertEqual(metadata["seed"], 5)
             self.assertEqual(metadata["sobol"]["evaluations"], 256 * 6)
+            self.assertIn("delta_runoff", metadata["units"]["mm"])
             self.assertAlmostEqual(pd.read_csv(out / "scenarios.csv").runoff.item(), 69)
             self.assertEqual(len(pd.read_csv(out / "sobol.csv")), 4)
             grid = pd.read_csv(out / "response_grid.csv")
             self.assertEqual(len(grid), 101 * 101)
+            np.testing.assert_allclose(grid.delta_runoff, grid.runoff - grid.uniform_runoff, atol=1e-12)
             self.assertTrue(grid.loc[grid.pe == 0, "coefficient"].isna().all())
             sample = pd.read_csv(out / "monte_carlo.csv")
             self.assertEqual(len(sample), 40)
+            summary = metadata["monte_carlo"]
+            self.assertEqual(summary["full_saturation_count"], (sample.saturated_fraction == 1).sum())
+            self.assertEqual(summary["zero_runoff_count"], (sample.runoff == 0).sum())
             self.assertAlmostEqual(metadata["monte_carlo"]["runoff_quantiles_mm"]["P05"],
                                    sample.runoff.quantile(0.05))
 

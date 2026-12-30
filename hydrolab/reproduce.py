@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from .batch import run_batch
-from .experiments import DEFAULT_BOUNDS, monte_carlo, response_grid, sobol_indices
+from .experiments import DEFAULT_BOUNDS, monte_carlo, response_grid, sobol_indices, sobol_settings, summarize_samples
 
 
 DEFAULT_SCENARIOS = Path(__file__).resolve().parents[1] / "examples" / "scenarios.csv"
@@ -32,12 +32,11 @@ def reproduce(out=Path("outputs"), scenarios=DEFAULT_SCENARIOS, *,
     grid = response_grid(fixed, "pe", "f", pe, f)
     indices = sobol_indices(DEFAULT_BOUNDS, n=sobol_n, seed=seed)
     samples = monte_carlo(DEFAULT_BOUNDS, n=mc_n, seed=seed)
-    quantiles = samples["runoff"].quantile(_QUANTILES)
     metadata = {
         "model": "新安江单时段蓄满产流，独立情景，无河道汇流",
         "units": {
             "mm": ["pe", "wm", "runoff", "gain", "initial_storage", "final_storage",
-                   "critical_rain", "max_capacity", "uniform_runoff", "residual"],
+                   "critical_rain", "max_capacity", "uniform_runoff", "delta_runoff", "residual"],
             "dimensionless": ["b", "f", "coefficient", "initial_saturated_fraction",
                               "saturated_fraction", "critical_fraction", "S1", "ST",
                               "S1_conf", "ST_conf"],
@@ -58,21 +57,10 @@ def reproduce(out=Path("outputs"), scenarios=DEFAULT_SCENARIOS, *,
         "distribution": "独立均匀分布，供 Sobol 分析与蒙特卡洛抽样使用",
         "bounds": DEFAULT_BOUNDS,
         "sobol": {
-            "base_n": sobol_n,
-            "evaluations": sobol_n * (sum(lo < hi for lo, hi in DEFAULT_BOUNDS.values()) + 2),
-            "response": "runoff",
-            "second_order": False,
-            "bootstrap_seed": seed + 1,
-            "bootstrap_resamples": 100,
-            "confidence_level": 0.95,
+            **sobol_settings(len(DEFAULT_BOUNDS), sobol_n, seed),
             "confidence_columns": "S1_conf、ST_conf 为置信区间半宽",
         },
-        "monte_carlo": {
-            "n": mc_n,
-            "runoff_mean_mm": float(samples["runoff"].mean()),
-            "runoff_quantiles_mm": {f"P{q * 100:02g}": v for q, v in quantiles.items()},
-            "quantile_method": "linear",
-        },
+        "monte_carlo": {"n": mc_n, **summarize_samples(samples, _QUANTILES)},
     }
     out.mkdir(parents=True, exist_ok=True)
     for name, frame in zip(files, (cases, grid, indices, samples)):

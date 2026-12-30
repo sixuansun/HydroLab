@@ -1,16 +1,17 @@
 """单时段净雨产流实验。区间内独立均匀抽样，固定值用等端点表示。
 
 pe、wm 的单位为 mm，b 为蓄水容量曲线指数，f 是期初蓄水比例（0～1）。
-Sobol 指数的响应量为产流深 R，单位 mm。
+Sobol 指数的响应量可选产流深 R（mm）或净雨径流系数 R/PE。
 """
 
 from collections.abc import Mapping
+from itertools import combinations
 from numbers import Integral
 
 import numpy as np
 import pandas as pd
 
-from .model import evaluate, runoff
+from .model import evaluate
 
 
 DEFAULT_BOUNDS = {
@@ -19,11 +20,31 @@ DEFAULT_BOUNDS = {
     "b": (0.1, 0.6),
     "f": (0.1, 0.9),
 }
+FIXED_RAIN_BOUNDS = {**DEFAULT_BOUNDS, "pe": (80., 80.)}
+DRY_BOUNDS = {**DEFAULT_BOUNDS, "f": (0.1, 0.4)}
+WET_BOUNDS = {**DEFAULT_BOUNDS, "f": (0.6, 0.9)}
+PRESETS = {
+    "四项均变化": DEFAULT_BOUNDS,
+    "固定净雨 80 mm": FIXED_RAIN_BOUNDS,
+    "雨前偏干": DRY_BOUNDS,
+    "雨前偏湿": WET_BOUNDS,
+}
 PARAMETERS = tuple(DEFAULT_BOUNDS)
-_OUTPUTS = ("runoff", "gain", "coefficient")
+_OUTPUTS = ("runoff", "gain", "coefficient", "saturated_fraction")
 _INDICES = ("S1", "ST", "S1_conf", "ST_conf")
-_NO_VARIANCE = "本次抽样未辨识出产流方差，无法估计 Sobol 指数。请增大样本量或调整输入范围。"
+_NO_VARIANCE = "本次抽样的响应量没有可辨识的方差，无法估计 Sobol 指数。请增大样本量或调整输入范围。"
 _RESAMPLES = 100
+_CONFIDENCE = .95
+
+
+def sobol_settings(d, n, seed, metric="runoff", second_order=False):
+    """网页和命令行共用的采样计划，d 为变化输入个数。"""
+    return {
+        "response": metric, "base_n": n, "second_order": second_order,
+        "evaluations": n * ((2 if second_order else 1) * d + 2) if d else 0,
+        "bootstrap_seed": seed + 1, "bootstrap_resamples": _RESAMPLES if d > 1 else 0,
+        "confidence_level": _CONFIDENCE,
+    }
 
 
 def _check_bootstrap(ab, seed):
@@ -38,8 +59,8 @@ def _check_bootstrap(ab, seed):
     invalid = int(np.count_nonzero(high - low <= tol))
     if invalid:
         raise ValueError(
-            f"{_RESAMPLES} 次重抽样中有 {invalid} 次未检测到产流方差，无法可靠估计置信区间。"
-            "请增大基准样本量，或检查输入范围是否只在少数情景下产流。"
+            f"{_RESAMPLES} 次重抽样中有 {invalid} 次未检测到响应量的方差，无法可靠估计置信区间。"
+            "请增大基准样本量或调整输入范围。"
         )
 
 
@@ -75,11 +96,23 @@ def _results(inputs, *, full=False):
 
 
 def monte_carlo(bounds, n=5000, seed=2026):
-    """返回每次独立抽样的输入及产流量、蓄水增量和径流系数。"""
+    """返回每次抽样的输入、产流深、蓄水增量、径流系数和雨后蓄满面积比例。"""
     low, high = _range_arrays(bounds)
     n, seed = _sampling_args(n, seed)
     samples = np.random.default_rng(seed).uniform(low, high, (n, len(PARAMETERS)))
     return _results(dict(zip(PARAMETERS, samples.T)))
+
+
+def summarize_samples(samples, quantiles=(.05, .50, .95)):
+    """用未舍入的模型输出统计全域蓄满与零产流。两种事件可以同时发生。"""
+    levels = samples.runoff.quantile(quantiles)
+    return {
+        "runoff_mean_mm": float(samples.runoff.mean()),
+        "runoff_quantiles_mm": {f"P{q * 100:02g}": v for q, v in levels.items()},
+        "quantile_method": "linear",
+        "full_saturation_count": int((samples.saturated_fraction == 1).sum()),
+        "zero_runoff_count": int((samples.runoff == 0).sum()),
+    }
 
 
 def response_grid(params, x, y, x_values, y_values):
@@ -104,43 +137,52 @@ def response_grid(params, x, y, x_values, y_values):
     return _results({name: data[name] for name in PARAMETERS}, full=True)
 
 
-def sobol_indices(bounds, n=1024, seed=2026):
-    """对产流量做 Sobol 分析。D 为非固定输入数，计算 n(D+2) 个样本。
+def sobol_indices(bounds, n=1024, seed=2026, metric="runoff", second_order=False):
+    """计算产流深或净雨径流系数的一阶和总效应指数，固定项记为 0。
 
-    仅估计一阶和总效应，*_conf 为 100 次 bootstrap 的 95% 置信半宽。
+    默认计算 n(D+2) 个样本，D 为变化输入数。启用二阶分析时计算 n(2D+2)
+    个样本，返回（主表，变化输入配对表）。*_conf 为 100 次重抽样的 95% 置信半宽。
     保留有限样本估计的原值，不截断到 [0, 1]。无方差时指数未定义。
     """
     low, high = _range_arrays(bounds)
     n, seed = _sampling_args(n, seed)
     if n < 2 or n & (n - 1):
         raise ValueError("Sobol 基准样本数至少为 2，且应为 2 的整数次幂。")
+    if metric not in ("runoff", "coefficient"):
+        raise ValueError("Sobol 响应量应为 runoff 或 coefficient。")
+    if not isinstance(second_order, bool):
+        raise ValueError("second_order 必须为布尔值。")
+    if metric == "coefficient" and high[0] == 0:
+        raise ValueError("净雨量为零时径流系数未定义，请增大净雨量或改选产流深。")
     varied = np.flatnonzero(high > low)
     d = len(varied)
     if d == 0:
-        raise ValueError(_NO_VARIANCE)
+        raise ValueError("四项输入均已固定，响应量没有方差。请放宽至少一个输入区间。")
 
     from SALib.analyze import sobol as analyzer
     from SALib.sample import sobol as sampler
 
+    names = [PARAMETERS[i] for i in varied]
     problem = {
         "num_vars": d,
-        "names": [PARAMETERS[i] for i in varied],
+        "names": names,
         "bounds": [[low[i], high[i]] for i in varied],
     }
     sample = sampler.sample(
-        problem, n, calc_second_order=False, scramble=True, seed=seed
+        problem, n, calc_second_order=second_order, scramble=True, seed=seed
     )
-    # SALib 的行顺序为 A, AB_1, …, AB_D, B。固定列直接补回原位置。
+    # 两种设计都以 A 和 B 为每组的首尾，中间为交叉样本。
     values = np.broadcast_to(low, (len(sample), len(PARAMETERS))).copy()
     values[:, varied] = sample
-    response = np.asarray(runoff(*values.T), dtype=float)
-    ab = response.reshape(n, d + 2)[:, [0, -1]]
+    response = evaluate(*values.T)[metric]
+    ab = response.reshape(n, -1)[:, [0, -1]]
     if not np.isfinite(response).all():
-        raise ValueError("产流量存在非有限值，请检查参数范围。")
+        raise ValueError("响应量存在非有限值，请检查输入范围。计算径流系数时样本净雨量须大于零。")
     if np.ptp(ab) <= 64 * np.finfo(float).eps * np.max(np.abs(ab)):
         raise ValueError(_NO_VARIANCE)
 
     table = np.zeros((len(PARAMETERS), len(_INDICES)))
+    pairs = []
     if d == 1:
         # 唯一变化的输入解释全部方差，不需要估计。
         table[varied, :2] = 1.0
@@ -149,12 +191,17 @@ def sobol_indices(bounds, n=1024, seed=2026):
         # 用独立的非零种子重抽样。部分 SALib 版本把 seed=0 当作未指定。
         with np.errstate(divide="ignore", invalid="ignore"):
             result = analyzer.analyze(
-                problem, response, calc_second_order=False, num_resamples=_RESAMPLES,
-                conf_level=0.95, seed=seed + 1, print_to_console=False,
+                problem, response, calc_second_order=second_order, num_resamples=_RESAMPLES,
+                conf_level=_CONFIDENCE, seed=seed + 1, print_to_console=False,
             )
         table[varied] = np.column_stack([result[k] for k in _INDICES])
-        if not np.isfinite(table).all():
+        if second_order:
+            pairs = [(names[i], names[j], result["S2"][i, j], result["S2_conf"][i, j])
+                     for i, j in combinations(range(d), 2)]
+        if not np.isfinite(table).all() or not np.isfinite([row[2:] for row in pairs]).all():
             raise ValueError("重抽样出现零方差，请增加基准样本数或调整输入范围。")
     frame = pd.DataFrame(table, columns=_INDICES)
     frame.insert(0, "parameter", PARAMETERS)
+    if second_order:
+        return frame, pd.DataFrame(pairs, columns=["parameter1", "parameter2", "S2", "S2_conf"])
     return frame

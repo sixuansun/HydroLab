@@ -73,13 +73,12 @@ def plot(fig, key, alt):
                             "modeBarButtonsToRemove":["lasso2d","select2d"]})
 
 
-@st.cache_data(max_entries=12, show_spinner=False)
-def as_csv(frame):
-    return frame.to_csv(index=False, lineterminator="\n").encode("utf-8-sig")
-
-
 def download(frame, key, label="下载数据 CSV"):
-    st.download_button(label, as_csv(frame), f"HydroLab-{key}.csv", "text/csv",
+    # 点击时序列化这一轮的结果，避免快速重绘时请求已过期的文件地址。
+    def as_csv():
+        return frame.to_csv(index=False, lineterminator="\n").encode("utf-8-sig")
+
+    st.download_button(label, as_csv, f"HydroLab-{key}.csv", "text/csv",
                        icon=":material/download:", key="csv_"+key, on_click="ignore")
 
 

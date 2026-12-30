@@ -1,7 +1,7 @@
 [data-testid="stHeader"] {background:transparent;height:0;}
 [data-testid="stToolbar"] {display:none}
 [data-testid="stMainBlockContainer"]{max-width:1370px;padding:1.15rem 3.6% 3rem}
-[data-testid="stVerticalBlockBorderWrapper"], [data-testid="stVerticalBlock"]:has(>div>.st-key-sentinel) {background:white}
+[data-testid="stVerticalBlockBorderWrapper"]{background:white}
 div[class*="st-key-panel"]{background:white;padding:1.2rem 1.4rem!important;border:1px solid #d8e4e8;border-radius:16px;box-shadow:0 4px 18px #14394c04}
 .hydro-banner{position:relative;overflow:hidden;isolation:isolate;padding:1.5rem 1.95rem;border-radius:17px;color:white;background:linear-gradient(110deg,#102f44 14%,#0c4656 70%,#095e66);display:flex;flex-direction:column;gap:.5rem}
 .hydro-banner .hydro-terrain{position:absolute;right:0;top:0;height:100%;width:55%;z-index:-1;mask-image:linear-gradient(to right,transparent,black 39%)}
@@ -19,7 +19,6 @@ div[class*="st-key-panel"]{background:white;padding:1.2rem 1.4rem!important;bord
 .hydro-observation{line-height:1.7;background:#eaf6f3;color:#194e52;border-left:3px solid #279889;padding:.75rem .9rem;font-size:.88rem;border-radius:0 7px 7px 0}
 .hydro-balance{height:12px;display:flex;overflow:hidden;background:#e4eaed;border-radius:6px;margin:7px 0}
 .hydro-split{display:flex;justify-content:space-between;font-size:.85rem;flex-wrap:wrap;gap:.4rem}
-.hydro-label{font-size:.79rem;color:#516979;font-weight:500}
 [role="tablist"]{gap:clamp(1.2rem,2.8vw,2.5rem)!important;padding-left:.2rem}
 [role="tab"] p{font-size:.98rem;font-weight:550}
 [data-baseweb="tab-panel"]{padding-top:1.05rem}
@@ -29,6 +28,10 @@ div[class*="st-key-panel"]{background:white;padding:1.2rem 1.4rem!important;bord
 [data-testid="stButton"] button,[data-testid="stDownloadButton"] button{background:white}
 [data-testid="stButton"] button:hover,[data-testid="stDownloadButton"] button:hover{background:#eaf6f3}
 .stPlotlyChart{min-width:0}
+@media(max-width:940px){
+ [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]){flex-wrap:wrap}
+ [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]{flex:1 1 100%;width:100%}
+}
 @media(max-width:750px){
  [data-testid="stMainBlockContainer"]{padding:1rem .75rem 2rem}
  div[class*="st-key-panel"]{padding:1rem!important}

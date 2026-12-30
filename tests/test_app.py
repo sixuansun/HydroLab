@@ -58,6 +58,43 @@ class AppTests(unittest.TestCase):
         self.assertEqual(app.slider(key="grid_wm").value, 173)
         self.assertEqual(app.slider(key="case_wm").value, 110)
 
+    def test_runoff_difference_peak_and_export(self):
+        app = self.app
+        app.segmented_control[0].set_value("产流差 ΔR")
+        app.selectbox[1].select("delta_runoff")
+        app.checkbox(key="grid_lines").uncheck()
+        with patch("streamlit.plotly_chart") as charts, patch("streamlit.download_button") as downloads:
+            app.run()
+        self.assertFalse(app.exception)
+        figs = {c.kwargs["key"]: c.args[0] for c in charts.call_args_list}
+        curve = figs["delta_response"].data[0]
+        self.assertAlmostEqual(curve.x[curve.y.argmax()], (1 - 80/110) * 100)
+        self.assertAlmostEqual(curve.y.max(), 15.664891295, places=8)
+        self.assertEqual(len(figs["grid"].data), 1)
+        data = next(c.args[1]() for c in downloads.call_args_list if c.kwargs["key"] == "csv_grid")
+        rows = csv.DictReader(io.StringIO(data.decode("utf-8-sig")))
+        dry = next(r for r in rows if float(r["pe"]) == 80 and float(r["f"]) == .2)
+        self.assertAlmostEqual(float(dry["delta_runoff"]), figs["grid"].data[0].z[20, 40])
+        self.assertAlmostEqual(float(dry["delta_runoff"]), 13.3002341483, places=8)
+
+    def test_grid_hover_preserves_curve_exponent_on_both_axes(self):
+        app = self.app
+        for pair, axis in [(("pe", "b"), "y"), (("b", "f"), "x")]:
+            app.selectbox[0].select(pair)
+            for mode in ("热力图", "三维曲面"):
+                with self.subTest(pair=pair, mode=mode), patch("streamlit.plotly_chart") as charts:
+                    next(r for r in app.radio if r.label == "图形").set_value(mode).run()
+                    self.assertFalse(app.exception)
+                    fig = next(c.args[0] for c in charts.call_args_list if c.kwargs["key"] == "grid")
+                    trace = fig.data[0]
+                    self.assertEqual(trace.type, "heatmap" if mode == "热力图" else "surface")
+                    self.assertEqual(trace.z.shape, (101, 101))
+                    self.assertAlmostEqual(trace[axis][1], .015)
+                    self.assertIn("%{" + axis + ":.3f}", trace.hovertemplate)
+                    if pair == ("pe", "b"):
+                        self.assertEqual(trace.x[15], 30)
+                        self.assertAlmostEqual(trace.z[1, 15], .520461, places=6)
+
     def test_at_capacity_and_tiny_runoff(self):
         app = self.app
         for key, value in dict(pe=58, wm=100, b=0., f=42).items():
@@ -66,6 +103,7 @@ class AppTests(unittest.TestCase):
         self.assertFalse(app.exception)
         html = "".join(e.proto.body for e in app.get("html"))
         self.assertIn("全流域蓄满", html)
+        self.assertTrue(any("至少为 58 mm" in c.value for c in app.caption))
         self.assertNotIn("0.0%</b> 的流域面积", html)
         for key, value in dict(pe=1, wm=250, b=.01, f=0).items():
             app.slider(key="case_" + key).set_value(value)
@@ -79,20 +117,42 @@ class AppTests(unittest.TestCase):
         app = self.app
         app.slider(key="case_f").set_value(53).run()
         self.assertFalse(app.exception)
+        self.assertTrue(any("80.002511423 mm" in m.value for m in app.markdown))
+        self.assertTrue(any("至少为 81 mm" in c.value for c in app.caption))
         self.assertTrue(any("至少为 54%" in c.value for c in app.caption))
-        self.assertTrue(any("的流域面积达到蓄满" in e.proto.body for e in app.get("html")))
+        self.assertTrue(any("96.3%" in e.proto.body for e in app.get("html")))
+        app.slider(key="case_pe").set_value(81).run()
+        self.assertTrue(any("已使全流域蓄满" in e.proto.body for e in app.get("html")))
+        app.slider(key="case_pe").set_value(80)
         app.slider(key="case_f").set_value(54).run()
         self.assertTrue(any("已使全流域蓄满" in e.proto.body for e in app.get("html")))
 
+    def test_rain_slider_near_integer_and_out_of_range(self):
+        app = self.app
+        for key, value in dict(pe=59, wm=81, b=.79, f=80).items():
+            app.slider(key="case_" + key).set_value(value)
+        app.run()
+        self.assertTrue(any("59.000000309 mm" in m.value for m in app.markdown))
+        self.assertTrue(any("至少为 60 mm" in c.value for c in app.caption))
+        app.slider(key="case_wm").set_value(250)
+        app.slider(key="case_f").set_value(0).run()
+        self.assertTrue(any("超过" in c.value and "200 mm" in c.value for c in app.caption))
+        app.slider(key="case_f").set_value(100).run()
+        self.assertTrue(any("雨前已全域蓄满" in m.value for m in app.markdown))
+
     def test_downloads_match_screen_and_reproduction(self):
         app = self.app
+        # 完整加载时保存各页的默认下载，随后只改动单次情景。
+        with patch("streamlit.download_button") as download:
+            app.run()
+        files = {c.kwargs["key"]: c.args[1]() for c in download.call_args_list}
         for key, value in dict(pe=58, wm=100, b=0., f=42).items():
             app.slider(key="case_" + key).set_value(value)
         with patch("streamlit.download_button") as download:
             app.run()
         self.assertFalse(app.exception)
-        files = {c.kwargs["key"]: c.args[1] for c in download.call_args_list}
-        case = next(csv.DictReader(io.StringIO(files["csv_case"].decode("utf-8-sig"))))
+        self.assertEqual([c.kwargs["key"] for c in download.call_args_list], ["csv_case"])
+        case = next(csv.DictReader(io.StringIO(download.call_args.args[1]().decode("utf-8-sig"))))
         self.assertEqual(float(case["saturated_fraction"]), 1)
         self.assertEqual(float(case["runoff"]), 0)
         with tempfile.TemporaryDirectory() as d:
@@ -100,6 +160,25 @@ class AppTests(unittest.TestCase):
             for key, path in (("csv_grid", "response_grid.csv"), ("csv_sobol", "sobol.csv"),
                               ("csv_monte_carlo", "monte_carlo.csv"), ("csv_batch-results", "scenarios.csv")):
                 self.assertEqual(files[key], (Path(d) / path).read_bytes(), path)
+
+    def test_field_exports_and_residuals(self):
+        app = AppTest.from_string("from hydrolab.data_pages import _field\n_field()")
+        with patch("streamlit.download_button") as buttons:
+            app.run()
+        self.assertFalse(app.exception)
+        saved = {c.kwargs["key"]: c.args[1] for c in buttons.call_args_list}
+        app.radio(key="field_view").set_value("逐场残差")
+        with patch("streamlit.plotly_chart") as plot:
+            app.run()
+        self.assertFalse(app.exception)
+        def records(key):
+            data = saved[key]().decode("utf-8-sig")
+            return list(csv.DictReader(io.StringIO(data)))
+        cases = records("csv_field-events")
+        self.assertEqual(len(cases), 77)
+        self.assertEqual(len(records("csv_field-scores")), 8)
+        self.assertEqual(list(plot.call_args.args[0].data[0].y),
+                         [float(row["xaj_error"]) for row in cases if row["period"] == "验证"])
 
 
 if __name__ == "__main__":

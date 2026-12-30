@@ -1,5 +1,6 @@
 """独立的解析基准、取值范围与可复现实验测试。"""
 
+from itertools import combinations
 import unittest
 
 import numpy as np
@@ -7,6 +8,8 @@ import pandas as pd
 
 from hydrolab.experiments import (
     DEFAULT_BOUNDS,
+    DRY_BOUNDS,
+    WET_BOUNDS,
     monte_carlo,
     response_grid,
     sobol_indices,
@@ -54,6 +57,46 @@ class SamplingTests(unittest.TestCase):
 
 
 class ResponseTests(unittest.TestCase):
+    def test_boundary_endpoints_between_grid_samples(self):
+        from hydrolab.plots import grid
+
+        # 粗网格中，两条曲线与 f=0 的交点都落在采样点之间。
+        frame = response_grid({"wm": 110, "b": .3}, "pe", "f", [0, 80, 160], [0, .5, 1])
+        for surface in (False, True):
+            _, uniform, full = grid(frame, "pe", "f", "delta_runoff", surface).data
+            np.testing.assert_allclose([uniform.x[-1], full.x[-1]], [110, 143])
+            np.testing.assert_allclose([uniform.y[-1], full.y[-1]], 0, atol=1e-12)
+            if surface:
+                np.testing.assert_allclose(full.z, 0, atol=1e-12)
+
+        # 只有最后一个 b 采样点在范围内，仍应画出从 b=0.2 开始的短线。
+        frame = response_grid({"pe": 120, "wm": 100}, "b", "f", [0, .1, .3], [0, 1])
+        _, full = grid(frame, "b", "f", "runoff").data
+        np.testing.assert_allclose(full.x, [.2, .3])
+        self.assertAlmostEqual(full.y[0], 0)
+
+    def test_runoff_difference_and_saturation_lines(self):
+        from hydrolab.plots import grid
+
+        for axis, fixed, values in (
+            ("pe", {"wm": 110, "b": .3}, [40, 80, 110, 160]),
+            ("b", {"wm": 110, "pe": 80}, [0, .3, .6, .9]),
+        ):
+            df = response_grid(fixed, axis, "f", values, [0, .2, .55, 1])
+            np.testing.assert_allclose(df.delta_runoff, df.runoff - df.uniform_runoff)
+            np.testing.assert_array_equal(df.delta_runoff[df.saturated_fraction == 1], 0)
+            for surface in (False, True):
+                with self.subTest(axis=axis, surface=surface):
+                    fig = grid(df, axis, "f", "delta_runoff", surface)
+                    _, uniform, full = fig.data
+                    self.assertAlmostEqual(uniform.y[1], (1-80/110)*100)
+                    self.assertAlmostEqual(full.y[1], 53.00191803)
+                    if surface:
+                        self.assertAlmostEqual(uniform.z[1], 15.664891295)
+                        np.testing.assert_allclose(full.z, 0, atol=1e-10)
+        same = response_grid({"wm": 110, "b": 0}, "pe", "f", [0, 50, 80], [0, 1])
+        self.assertEqual(len(grid(same, "pe", "f", "runoff").data), 2)
+
     def test_grid_order_and_threshold(self):
         # 在 b=0 且 wm=100 mm 时，两个情景分别最多还能蓄水 100、25 mm。
         params = {"pe": 1, "f": 0.5, "wm": 100, "b": 0}
@@ -101,22 +144,50 @@ class SobolTests(unittest.TestCase):
                 array = array @ weights
             return array
 
-        mean = average(r)
-        centered = r - mean
-        variance = average(centered**2)
-        reference = []
-        for i in range(4):
-            # S1 = Var(E[R | Xi])/Var(R)，ST = 1 - Var(E[R | X_-i])/Var(R)。
-            given_i = np.moveaxis(centered, i, 0) @ weights @ weights @ weights
-            given_others = np.moveaxis(centered, i, -1) @ weights
-            reference.append([
-                average(given_i**2) / variance,
-                1 - average(given_others**2) / variance,
-            ])
-        out = sobol_indices(DEFAULT_BOUNDS)
-        np.testing.assert_allclose(out[["S1", "ST"]], reference, atol=0.02)
-        mc = monte_carlo(DEFAULT_BOUNDS).runoff
-        self.assertAlmostEqual(mc.mean(), mean, delta=4 * np.sqrt(variance / len(mc)))
+        samples = monte_carlo(DEFAULT_BOUNDS)
+        for metric, response in (("runoff", r), ("coefficient", r / pe)):
+            with self.subTest(metric=metric):
+                mean = average(response)
+                centered = response - mean
+                variance = average(centered**2)
+
+                def share(*dims):
+                    # 对其余维度积分，得 Var(E[Y | X_dims])/Var(Y)。
+                    conditional = np.moveaxis(centered, dims, range(len(dims)))
+                    while conditional.ndim > len(dims):
+                        conditional = conditional @ weights
+                    return average(conditional**2) / variance
+
+                first = [share(i) for i in range(4)]
+                total = [1 - share(*sorted(set(range(4)) - {i})) for i in range(4)]
+                second = [share(i, j) - first[i] - first[j] for i, j in combinations(range(4), 2)]
+                out, pairs = sobol_indices(DEFAULT_BOUNDS, metric=metric, second_order=True)
+                np.testing.assert_allclose(out.S1, first, atol=.02)
+                np.testing.assert_allclose(out.ST, total, atol=.02)
+                np.testing.assert_allclose(pairs.S2, second, atol=.02)
+                self.assertEqual(list(zip(pairs.parameter1, pairs.parameter2)),
+                                 list(combinations(DEFAULT_BOUNDS, 2)))
+                self.assertTrue((pairs.S2_conf > 0).all())
+                self.assertAlmostEqual(samples[metric].mean(), mean,
+                                       delta=4 * np.sqrt(variance / len(samples)))
+
+    def test_interactions_exclude_fixed_inputs(self):
+        # R = 200 − WM(1−f)，WM、f、二者交互的方差比为 3:27:1。
+        bounds = {"pe": (200, 200), "wm": (10, 20), "b": (0, 0), "f": (0, 1)}
+        depth, pairs = sobol_indices(bounds, second_order=True)
+        self.assertEqual(list(zip(pairs.parameter1, pairs.parameter2)), [("wm", "f")])
+        self.assertAlmostEqual(pairs.S2.iloc[0], 1/31, delta=.005)
+        np.testing.assert_allclose(depth.S1, [0, 3/31, 0, 27/31], atol=.005)
+        # 固定正净雨时，R/PE 仅改变尺度，指数与置信半宽不变。
+        coef, coef_pairs = sobol_indices(bounds, metric="coefficient", second_order=True)
+        pd.testing.assert_frame_equal(coef, depth)
+        pd.testing.assert_frame_equal(coef_pairs, pairs)
+
+    def test_dry_and_wet_designs(self):
+        self.assertEqual(DRY_BOUNDS, {**DEFAULT_BOUNDS, "f": (.1, .4)})
+        self.assertEqual(WET_BOUNDS, {**DEFAULT_BOUNDS, "f": (.6, .9)})
+        dry, wet = [sobol_indices(bounds).set_index("parameter") for bounds in (DRY_BOUNDS, WET_BOUNDS)]
+        self.assertGreater(dry.loc["b", "ST"], wet.loc["b", "ST"])
 
     def test_linear_analytic_variance_shares(self):
         # 全部样本的容量均被填满，R = PE - WM/2。两项的方差比为 16:1。
@@ -135,6 +206,20 @@ class SobolTests(unittest.TestCase):
         np.testing.assert_array_equal(out.S1, [1, 0, 0, 0])
         np.testing.assert_array_equal(out.ST, out.S1)
         np.testing.assert_array_equal(out[["S1_conf", "ST_conf"]].to_numpy(), 0)
+        main, pairs = sobol_indices(bounds, n=32, second_order=True)
+        pd.testing.assert_frame_equal(out, main)
+        self.assertTrue(pairs.empty)
+        self.assertEqual(pairs.columns.tolist(), ["parameter1", "parameter2", "S2", "S2_conf"])
+
+    def test_undefined_coefficient_and_invalid_options(self):
+        with self.assertRaisesRegex(ValueError, "未定义"):
+            sobol_indices({**DEFAULT_BOUNDS, "pe": (0, 0)}, metric="coefficient")
+        with self.assertRaisesRegex(ValueError, "方差"):
+            sobol_indices({**DEFAULT_BOUNDS, "f": (1, 1)}, metric="coefficient")
+        with self.assertRaises(ValueError):
+            sobol_indices(DEFAULT_BOUNDS, metric="invalid")
+        with self.assertRaises(ValueError):
+            sobol_indices(DEFAULT_BOUNDS, second_order="false")
 
     def test_constant_response_with_varying_parameters(self):
         # 即使有三个变化的输入，无净雨时 R 也不会变化。
@@ -153,6 +238,8 @@ class SobolTests(unittest.TestCase):
         for upper in (104, 105, 106):
             with self.subTest(upper=upper), self.assertRaisesRegex(ValueError, "重抽样"):
                 sobol_indices({**bounds, "pe": (0, upper)}, n=1024, seed=2026)
+        with self.assertRaisesRegex(ValueError, "5 次未检测"):
+            sobol_indices(bounds, second_order=True)
         # 增大 N 后不应再阻断有效的估计。
         recovered = sobol_indices(bounds, n=8192, seed=2026)
         self.assertTrue(np.isfinite(recovered["ST_conf"]).all())

@@ -107,7 +107,7 @@ def evaluate(
     b 为蓄水容量曲线指数 (b=0 表示空间均匀)，f 为雨前蓄水比例 W/WM。
     输出均为数组，标量对应零维数组。水深以 mm 计，比例均为 0–1。
     coefficient 为 R/PE，无净雨时定义为 NaN。critical_fraction 是
-    给定 PE 下全流域蓄满所需的最小 f，不是开始产流的门槛。
+    给定 PE 下全流域蓄满所需的最小 f。delta_runoff 是相对均匀容量的产流增量。
     """
     s = _solve(pe, wm, b, f)
     initial = s.wm * s.f
@@ -134,6 +134,7 @@ def evaluate(
         "critical_rain": s.critical_rain,
         "max_capacity": s.max_capacity,
         "uniform_runoff": s.uniform_runoff,
+        "delta_runoff": s.runoff - s.uniform_runoff,
         "residual": (s.pe - s.runoff) - (final - initial),
     }
     return {key: np.asarray(value) for key, value in values.items()}
